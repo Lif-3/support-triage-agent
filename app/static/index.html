@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Support Triage Agent</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --line:#e4e4e0; --text:#1d1d1b; --muted:#6b6b66; --warn:#b45309; --ok:#15803d; }
+  * { box-sizing:border-box; } body { margin:0; font:15px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:960px; margin:0 auto; padding:24px 16px; }
+  h1 { font-size:22px; margin:0 0 4px; } p.sub { color:var(--muted); margin:0 0 20px; }
+  form, .t { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:12px; }
+  label { display:block; font-weight:600; margin:8px 0 4px; } input, textarea { width:100%; padding:8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  textarea { min-height:90px; } button { margin-top:10px; padding:8px 14px; border-radius:6px; border:1px solid var(--text); background:var(--text); color:#fff; font:inherit; cursor:pointer; }
+  button.secondary { background:#fff; color:var(--text); } .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .tag { font-size:12px; padding:2px 8px; border-radius:99px; border:1px solid var(--line); } .needs_approval { color:var(--warn); border-color:var(--warn); } .approved,.auto_replied,.routed { color:var(--ok); border-color:var(--ok); }
+  .muted { color:var(--muted); font-size:13px; } pre { white-space:pre-wrap; background:var(--bg); padding:8px; border-radius:6px; margin:8px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Support Triage Agent</h1>
+  <p class="sub">Paste a ticket. Claude labels it, the code decides the route, risky ones wait for a person.</p>
+  <form id="f">
+    <label for="subject">Subject</label><input id="subject" required value="Charged twice for my subscription">
+    <label for="body">Message</label><textarea id="body" required>Hi, I was billed twice this month on invoice INV-20931. Please refund the extra $79. Thanks.</textarea>
+    <button type="submit">Triage ticket</button> <span id="state" class="muted"></span>
+  </form>
+  <div id="list"></div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+async function load() {
+  const rows = await (await fetch("/tickets")).json();
+  $("#list").innerHTML = rows.map((r) => `
+    <div class="t">
+      <div class="row"><strong>#${r.id} ${esc(r.ticket.subject)}</strong>
+        <span class="tag ${r.status}">${r.status.replace("_"," ")}</span>
+        <span class="tag">${r.triage.category}</span><span class="tag">${r.triage.priority}</span>
+        <span class="tag">${r.triage.sentiment}</span><span class="tag">to ${esc(r.decision.route_to)}</span></div>
+      <div class="muted">${esc(r.triage.summary)} · ${r.latency_ms} ms · ${esc(r.model)}</div>
+      ${r.decision.reasons.length ? `<div class="muted">Why a person: ${r.decision.reasons.map(esc).join("; ")}</div>` : ""}
+      <pre>${esc(r.triage.suggested_reply)}</pre>
+      ${r.status === "needs_approval" ? `<div class="row"><button onclick="act(${r.id},'approve')">Approve reply</button><button class="secondary" onclick="act(${r.id},'reject')">Reject</button></div>` : ""}
+    </div>`).join("");
+}
+async function act(id, what) { await fetch(`/tickets/${id}/${what}`, {method:"POST"}); load(); }
+$("#f").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("#state").textContent = "Triaging...";
+  const res = await fetch("/webhook/ticket", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({subject: $("#subject").value, body: $("#body").value, channel: "web"})});
+  $("#state").textContent = res.ok ? "" : "Triage failed, see server log";
+  load();
+});
+load();
+</script>
+</body>
+</html>

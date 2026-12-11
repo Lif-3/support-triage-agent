@@ -1,0 +1,12 @@
+# One-click deploy on Render's free tier: New > Blueprint > pick this repo.
+# Set ANTHROPIC_API_KEY in the Render dashboard (leave it empty to run in demo mode).
+services:
+  - type: web
+    name: support-triage-agent
+    runtime: docker
+    plan: free
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: REFUND_AUTO_LIMIT
+        value: "50"
